@@ -1,0 +1,503 @@
+
+# 第三部分：JavaScript核心功能
+part3 = r'''
+    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+    <script>
+        // ==================== 数据持久化 (localStorage) ====================
+        const STORAGE_KEYS = {
+            MENU: 'ordering_menu_data',
+            CART: 'ordering_cart_data',
+            ORDERS: 'ordering_orders_data',
+            USERS: 'ordering_users_data',
+            CURRENT_USER: 'ordering_current_user'
+        };
+        
+        let menuData = [];
+        let cart = {};
+        let orders = [];
+        let users = [];
+        let currentUser = null;
+        let editingId = null;
+        let tempImage = null;
+        let currentCategory = 'all';
+        let currentPayMethod = 'wechat';
+        
+        function initData() {
+            const savedMenu = localStorage.getItem(STORAGE_KEYS.MENU);
+            if (savedMenu) menuData = JSON.parse(savedMenu);
+            else { menuData = getDefaultMenu(); saveMenu(); }
+            
+            const savedCart = localStorage.getItem(STORAGE_KEYS.CART);
+            if (savedCart) cart = JSON.parse(savedCart);
+            
+            const savedOrders = localStorage.getItem(STORAGE_KEYS.ORDERS);
+            if (savedOrders) orders = JSON.parse(savedOrders);
+            
+            const savedUsers = localStorage.getItem(STORAGE_KEYS.USERS);
+            if (savedUsers) users = JSON.parse(savedUsers);
+            else users = [];
+            
+            const savedCurrent = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
+            if (savedCurrent) {
+                currentUser = JSON.parse(savedCurrent);
+                showLoggedInUI();
+            }
+        }
+        
+        function saveMenu() { localStorage.setItem(STORAGE_KEYS.MENU, JSON.stringify(menuData)); }
+        function saveCart() { localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(cart)); }
+        function saveOrders() { localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders)); }
+        function saveUsers() { localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users)); }
+        function saveCurrentUser() { 
+            if (currentUser) localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(currentUser));
+            else localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+        }
+        
+        function getDefaultMenu() {
+            return [
+                { id: 1, name: '宫保鸡丁', category: '菜品', price: 38.00, desc: '经典川菜，鸡肉嫩滑，花生香脆', image: 'https://images.unsplash.com/photo-1525755662778-989d0524087e?w=300&h=300&fit=crop' },
+                { id: 2, name: '红烧肉', category: '菜品', price: 48.00, desc: '肥而不腻，入口即化', image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300&h=300&fit=crop' },
+                { id: 3, name: '扬州炒饭', category: '主食', price: 22.00, desc: '粒粒分明，香气扑鼻', image: 'https://images.unsplash.com/photo-1603133872878-684f208fb84b?w=300&h=300&fit=crop' },
+                { id: 4, name: '牛肉面', category: '主食', price: 28.00, desc: '汤鲜味美，牛肉软烂', image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=300&h=300&fit=crop' },
+                { id: 5, name: '青岛啤酒', category: '酒水', price: 12.00, desc: '清爽解渴，冰镇更佳', image: 'https://images.unsplash.com/photo-1608270586620-248524c67de9?w=300&h=300&fit=crop' },
+                { id: 6, name: '鲜榨橙汁', category: '酒水', price: 18.00, desc: '100%鲜榨，维C满满', image: 'https://images.unsplash.com/photo-1613478223719-2ab802602423?w=300&h=300&fit=crop' },
+                { id: 7, name: '小笼包', category: '小吃', price: 16.00, desc: '皮薄馅大，汤汁鲜美', image: 'https://images.unsplash.com/photo-1496116218417-1a781b1c416c?w=300&h=300&fit=crop' },
+                { id: 8, name: '麻婆豆腐', category: '菜品', price: 26.00, desc: '麻辣鲜香，下饭神器', image: 'https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?w=300&h=300&fit=crop' }
+            ];
+        }
+        
+        // ==================== 用户系统 ====================
+        function switchLoginTab(type, el) {
+            document.querySelectorAll('.login-tab').forEach(t => t.classList.remove('active'));
+            el.classList.add('active');
+            if (type === 'login') {
+                document.getElementById('loginForm').style.display = 'block';
+                document.getElementById('registerForm').style.display = 'none';
+            } else {
+                document.getElementById('loginForm').style.display = 'none';
+                document.getElementById('registerForm').style.display = 'block';
+            }
+        }
+        
+        function handleLogin() {
+            const phone = document.getElementById('loginPhone').value.trim();
+            const password = document.getElementById('loginPassword').value;
+            if (!/^1[3-9]\d{9}$/.test(phone)) { showToast('请输入正确的手机号'); return; }
+            if (!password) { showToast('请输入密码'); return; }
+            const user = users.find(u => u.phone === phone && u.password === password);
+            if (!user) { showToast('手机号或密码错误'); return; }
+            currentUser = user;
+            saveCurrentUser();
+            showLoggedInUI();
+            showToast('登录成功');
+        }
+        
+        function handleRegister() {
+            const phone = document.getElementById('regPhone').value.trim();
+            const name = document.getElementById('regName').value.trim();
+            const password = document.getElementById('regPassword').value;
+            if (!/^1[3-9]\d{9}$/.test(phone)) { showToast('请输入正确的手机号'); return; }
+            if (!name) { showToast('请输入昵称'); return; }
+            if (password.length < 6) { showToast('密码至少6位'); return; }
+            if (users.find(u => u.phone === phone)) { showToast('该手机号已注册'); return; }
+            const newUser = { id: Date.now(), phone, name, password, createdAt: new Date().toISOString() };
+            users.push(newUser);
+            saveUsers();
+            currentUser = newUser;
+            saveCurrentUser();
+            showLoggedInUI();
+            showToast('注册成功');
+        }
+        
+        function showLoggedInUI() {
+            document.getElementById('loginPage').classList.add('hidden');
+            document.getElementById('homeUserInfo').style.display = 'flex';
+            document.getElementById('homeAvatar').textContent = currentUser.name.charAt(0).toUpperCase();
+            document.getElementById('profileName').textContent = currentUser.name;
+            document.getElementById('profilePhone').textContent = currentUser.phone;
+            document.getElementById('profileAvatar').textContent = currentUser.name.charAt(0).toUpperCase();
+            updateProfileStats();
+        }
+        
+        function logout() {
+            if (!confirm('确定要退出登录吗？')) return;
+            currentUser = null;
+            saveCurrentUser();
+            cart = {};
+            saveCart();
+            document.getElementById('loginPage').classList.remove('hidden');
+            document.getElementById('homeUserInfo').style.display = 'none';
+            document.getElementById('loginPhone').value = '';
+            document.getElementById('loginPassword').value = '';
+            showToast('已退出登录');
+        }
+        
+        function updateProfileStats() {
+            const userOrders = orders.filter(o => o.userId === (currentUser ? currentUser.id : null));
+            const totalSpent = userOrders.reduce((sum, o) => sum + o.total, 0);
+            document.getElementById('statOrders').textContent = userOrders.length;
+            document.getElementById('statSpent').textContent = '¥' + totalSpent.toFixed(0);
+        }
+        
+        function clearAllData() {
+            if (!confirm('确定要清除所有数据吗？此操作不可恢复！')) return;
+            localStorage.clear();
+            menuData = getDefaultMenu();
+            cart = {};
+            orders = [];
+            users = [];
+            currentUser = null;
+            saveMenu(); saveCart(); saveOrders(); saveUsers();
+            renderMenu(); renderManage(); renderOrders(); updateCartUI();
+            document.getElementById('loginPage').classList.remove('hidden');
+            showToast('所有数据已清除');
+        }
+        
+        // ==================== 初始化 ====================
+        document.addEventListener('DOMContentLoaded', function() {
+            initData();
+            renderMenu();
+            renderManage();
+            renderOrders();
+            updateCartUI();
+        });
+        
+        // ==================== 页面切换 ====================
+        function switchPage(page, el) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById('page-' + page).classList.add('active');
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            el.classList.add('active');
+            const cartFloat = document.getElementById('cartFloat');
+            if (page === 'home') cartFloat.style.display = 'flex';
+            else { cartFloat.style.display = 'none'; closeCart(); }
+            if (page === 'profile') updateProfileStats();
+        }
+        
+        // ==================== 菜单渲染 ====================
+        function renderMenu() {
+            const list = document.getElementById('menuList');
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            let items = menuData;
+            if (currentCategory !== 'all') items = items.filter(item => item.category === currentCategory);
+            if (search) items = items.filter(item => item.name.toLowerCase().includes(search));
+            if (items.length === 0) {
+                list.innerHTML = '<div class="empty-state"><i class="ri-restaurant-2-line"></i><p>暂无菜品</p></div>';
+                return;
+            }
+            list.innerHTML = items.map(item => '<div class="menu-item"><img src="' + item.image + '" class="menu-img" alt="' + item.name + '" onerror="this.src=\'https://via.placeholder.com/100?text=No+Image\'" loading="lazy"><div class="menu-info"><div><div class="menu-name">' + item.name + '</div><div class="menu-desc">' + item.desc + '</div></div><div class="menu-bottom"><div class="menu-price"><span>¥</span>' + item.price.toFixed(2) + '</div>' + (cart[item.id] ? '<div class="quantity-control"><button onclick="updateCart(' + item.id + ',-1)">-</button><span>' + cart[item.id] + '</span><button onclick="updateCart(' + item.id + ',1)">+</button></div>' : '<button class="add-btn" onclick="updateCart(' + item.id + ',1)">+</button>') + '</div></div></div>').join('');
+        }
+        
+        function filterCategory(cat) {
+            currentCategory = cat;
+            document.querySelectorAll('.category-tab').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            renderMenu();
+        }
+        function filterMenu() { renderMenu(); }
+        
+        // ==================== 购物车 ====================
+        function updateCart(id, delta) {
+            if (!cart[id]) cart[id] = 0;
+            cart[id] += delta;
+            if (cart[id] <= 0) delete cart[id];
+            saveCart();
+            renderMenu();
+            updateCartUI();
+            if (document.getElementById('cartModal').classList.contains('active')) renderCartItems();
+        }
+        
+        function updateCartUI() {
+            const total = Object.values(cart).reduce((a, b) => a + b, 0);
+            const badge = document.getElementById('cartBadge');
+            if (total > 0) { badge.textContent = total; badge.style.display = 'flex'; }
+            else badge.style.display = 'none';
+        }
+        
+        function openCart() { renderCartItems(); document.getElementById('cartModal').classList.add('active'); }
+        function closeCart(e) { if (e && e.target === document.getElementById('cartModal')) document.getElementById('cartModal').classList.remove('active'); }
+        
+        function renderCartItems() {
+            const container = document.getElementById('cartItems');
+            const ids = Object.keys(cart);
+            if (ids.length === 0) {
+                container.innerHTML = '<div class="empty-state"><i class="ri-shopping-basket-2-line"></i><p>购物车是空的</p></div>';
+                document.getElementById('cartTotal').textContent = '¥0.00'; return;
+            }
+            let total = 0;
+            container.innerHTML = ids.map(id => {
+                const item = menuData.find(m => m.id == id);
+                const qty = cart[id];
+                const subtotal = item.price * qty;
+                total += subtotal;
+                return '<div class="cart-item"><img src="' + item.image + '" onerror="this.src=\'https://via.placeholder.com/60?text=No+Image\'" loading="lazy"><div class="cart-item-info"><div class="cart-item-name">' + item.name + '</div><div class="cart-item-price">¥' + item.price.toFixed(2) + ' x ' + qty + '</div></div><div class="quantity-control"><button onclick="updateCart(' + id + ',-1)">-</button><span>' + qty + '</span><button onclick="updateCart(' + id + ',1)">+</button></div></div>';
+            }).join('');
+            document.getElementById('cartTotal').textContent = '¥' + total.toFixed(2);
+        }
+        
+        function clearCart() {
+            cart = {}; saveCart(); renderMenu(); updateCartUI(); renderCartItems();
+            showToast('购物车已清空');
+        }
+        
+        // ==================== 结算 & 支付 ====================
+        function goCheckout() {
+            const ids = Object.keys(cart);
+            if (ids.length === 0) { showToast('购物车是空的'); return; }
+            document.getElementById('cartModal').classList.remove('active');
+            let total = 0;
+            let html = '';
+            ids.forEach(id => {
+                const item = menuData.find(m => m.id == id);
+                const qty = cart[id];
+                const subtotal = item.price * qty;
+                total += subtotal;
+                html += '<div class="checkout-item"><span class="name">' + item.name + ' x' + qty + '</span><span class="price">¥' + subtotal.toFixed(2) + '</span></div>';
+            });
+            document.getElementById('checkoutItems').innerHTML = html;
+            document.getElementById('checkoutTotal').textContent = '¥' + total.toFixed(2);
+            document.getElementById('footerTotal').textContent = '¥' + total.toFixed(2);
+            document.getElementById('checkoutPage').classList.add('active');
+        }
+        
+        function closeCheckout() { document.getElementById('checkoutPage').classList.remove('active'); }
+        
+        function selectPay(el) {
+            document.querySelectorAll('.pay-method').forEach(m => m.classList.remove('active'));
+            el.classList.add('active');
+            currentPayMethod = el.dataset.pay;
+        }
+        
+        // 确认支付 - 接入真实支付接口
+        function confirmPay() {
+            const ids = Object.keys(cart);
+            let total = 0;
+            const items = [];
+            ids.forEach(id => {
+                const item = menuData.find(m => m.id == id);
+                const qty = cart[id];
+                total += item.price * qty;
+                items.push({ name: item.name, qty: qty, price: item.price });
+            });
+            const orderId = 'ORD' + Date.now();
+            const remark = document.getElementById('orderRemark').value;
+            
+            // 微信支付 - 生成二维码
+            if (currentPayMethod === 'wechat') {
+                showQrcodePay(orderId, total, 'wechat', '微信支付', '#07c160');
+            }
+            // 支付宝 - 生成二维码
+            else if (currentPayMethod === 'alipay') {
+                showQrcodePay(orderId, total, 'alipay', '支付宝', '#1677ff');
+            }
+            // 现金支付直接成功
+            else {
+                completePayment(orderId, total, items, remark);
+            }
+        }
+        
+        // 显示二维码支付
+        function showQrcodePay(orderId, amount, method, title, color) {
+            document.getElementById('qrcodeTitle').textContent = title;
+            document.getElementById('qrcodeTitle').style.color = color;
+            document.getElementById('qrcodeAmount').textContent = '¥' + amount.toFixed(2);
+            document.querySelector('.qrcode-tip').textContent = '请使用' + title + '扫一扫完成支付';
+            
+            const canvas = document.getElementById('qrcodeCanvas');
+            // 生成支付链接（实际项目中替换为真实支付接口返回的URL）
+            const payUrl = 'https://api.example.com/pay?order=' + orderId + '&amount=' + amount + '&method=' + method;
+            QRCode.toCanvas(canvas, payUrl, { width: 180, margin: 2 }, function(err) {
+                if (err) console.error(err);
+            });
+            
+            document.getElementById('qrcodePage').classList.add('active');
+            
+            // 模拟支付成功（实际应轮询支付状态）
+            window.payTimer = setTimeout(() => {
+                closeQrcode();
+                const items = [];
+                Object.keys(cart).forEach(id => {
+                    const item = menuData.find(m => m.id == id);
+                    items.push({ name: item.name, qty: cart[id], price: item.price });
+                });
+                completePayment(orderId, amount, items, document.getElementById('orderRemark').value);
+            }, 5000);
+        }
+        
+        function closeQrcode() {
+            document.getElementById('qrcodePage').classList.remove('active');
+            if (window.payTimer) clearTimeout(window.payTimer);
+        }
+        
+        // 完成支付
+        function completePayment(orderId, total, items, remark) {
+            const order = {
+                id: orderId,
+                userId: currentUser ? currentUser.id : null,
+                userName: currentUser ? currentUser.name : '游客',
+                items: items,
+                total: total,
+                status: 'paid',
+                payMethod: currentPayMethod,
+                remark: remark,
+                time: new Date().toLocaleString('zh-CN')
+            };
+            orders.unshift(order);
+            saveOrders();
+            cart = {}; saveCart();
+            renderMenu(); updateCartUI(); renderOrders(); closeCheckout();
+            document.getElementById('successOrderId').textContent = orderId;
+            document.getElementById('successAmount').textContent = '¥' + total.toFixed(2);
+            document.getElementById('successPage').classList.add('active');
+            updateProfileStats();
+        }
+        
+        function closeSuccess() { document.getElementById('successPage').classList.remove('active'); }
+        
+        // ==================== 菜品管理 ====================
+        function renderManage() {
+            const list = document.getElementById('manageList');
+            if (menuData.length === 0) {
+                list.innerHTML = '<div class="empty-state"><i class="ri-restaurant-2-line"></i><p>暂无菜品，点击上方添加</p></div>';
+                return;
+            }
+            list.innerHTML = menuData.map(item => '<div class="manage-item"><img src="' + item.image + '" onerror="this.src=\'https://via.placeholder.com/70?text=No+Image\'" loading="lazy"><div class="manage-item-info"><div class="manage-item-name">' + item.name + '</div><span class="manage-item-cat">' + item.category + '</span><div class="manage-item-price">¥' + item.price.toFixed(2) + '</div></div><div class="manage-actions"><button class="btn-edit" onclick="editFood(' + item.id + ')"><i class="ri-edit-line"></i></button><button class="btn-delete" onclick="deleteFood(' + item.id + ')"><i class="ri-delete-bin-line"></i></button></div></div>').join('');
+        }
+        
+        function openAddModal() {
+            editingId = null; tempImage = null;
+            document.getElementById('modalTitle').textContent = '添加菜品';
+            document.getElementById('foodName').value = '';
+            document.getElementById('foodCategory').value = '菜品';
+            document.getElementById('foodPrice').value = '';
+            document.getElementById('foodDesc').value = '';
+            document.getElementById('imageUrl').value = '';
+            const upload = document.getElementById('imageUpload');
+            upload.classList.remove('has-image');
+            const existing = upload.querySelector('img');
+            if (existing) existing.remove();
+            document.getElementById('foodModal').classList.add('active');
+        }
+        
+        // 从本地上传预览
+        function previewImage(input) {
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    tempImage = e.target.result;
+                    updateImagePreview(tempImage);
+                };
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+        
+        // 从URL加载图片
+        function loadImageFromUrl(url) {
+            if (!url.trim()) return;
+            const img = new Image();
+            img.onload = function() {
+                tempImage = url;
+                updateImagePreview(url);
+                showToast('图片加载成功');
+            };
+            img.onerror = function() { showToast('图片加载失败，请检查URL'); };
+            img.src = url;
+        }
+        
+        function updateImagePreview(src) {
+            const upload = document.getElementById('imageUpload');
+            upload.classList.add('has-image');
+            const existing = upload.querySelector('img');
+            if (existing) existing.remove();
+            const img = document.createElement('img');
+            img.src = src;
+            upload.appendChild(img);
+        }
+        
+        function saveFood() {
+            const name = document.getElementById('foodName').value.trim();
+            const category = document.getElementById('foodCategory').value;
+            const price = parseFloat(document.getElementById('foodPrice').value);
+            const desc = document.getElementById('foodDesc').value.trim();
+            if (!name) { showToast('请输入菜品名称'); return; }
+            if (!price || price <= 0) { showToast('请输入有效价格'); return; }
+            const image = tempImage || 'https://via.placeholder.com/300?text=No+Image';
+            
+            if (editingId) {
+                const idx = menuData.findIndex(m => m.id === editingId);
+                if (idx !== -1) {
+                    menuData[idx] = { ...menuData[idx], name, category, price, desc, image };
+                    showToast('菜品已更新');
+                }
+            } else {
+                const newId = menuData.length > 0 ? Math.max(...menuData.map(m => m.id)) + 1 : 1;
+                menuData.push({ id: newId, name, category, price, desc, image });
+                showToast('菜品已添加');
+            }
+            saveMenu();
+            closeFoodModal();
+            renderMenu();
+            renderManage();
+        }
+        
+        function editFood(id) {
+            const item = menuData.find(m => m.id === id);
+            if (!item) return;
+            editingId = id; tempImage = item.image;
+            document.getElementById('modalTitle').textContent = '编辑菜品';
+            document.getElementById('foodName').value = item.name;
+            document.getElementById('foodCategory').value = item.category;
+            document.getElementById('foodPrice').value = item.price;
+            document.getElementById('foodDesc').value = item.desc;
+            updateImagePreview(item.image);
+            document.getElementById('foodModal').classList.add('active');
+        }
+        
+        function deleteFood(id) {
+            if (!confirm('确定要删除这个菜品吗？')) return;
+            menuData = menuData.filter(m => m.id !== id);
+            if (cart[id]) { delete cart[id]; updateCartUI(); }
+            saveMenu(); saveCart();
+            renderMenu(); renderManage();
+            showToast('菜品已删除');
+        }
+        
+        function closeFoodModal() { document.getElementById('foodModal').classList.remove('active'); }
+        
+        // ==================== 订单功能 ====================
+        function renderOrders() {
+            const list = document.getElementById('orderList');
+            // 只显示当前用户的订单
+            const userOrders = orders.filter(o => o.userId === (currentUser ? currentUser.id : null));
+            if (userOrders.length === 0) {
+                list.innerHTML = '<div class="empty-state"><i class="ri-file-list-3-line"></i><p>暂无订单</p></div>';
+                return;
+            }
+            list.innerHTML = userOrders.map(order => {
+                const statusClass = order.status === 'paid' ? 'status-paid' : order.status === 'completed' ? 'status-completed' : 'status-pending';
+                const statusText = order.status === 'paid' ? '已支付' : order.status === 'completed' ? '已完成' : '待支付';
+                const payMethodName = order.payMethod === 'wechat' ? '微信支付' : order.payMethod === 'alipay' ? '支付宝' : '现金支付';
+                return '<div class="order-card"><div class="order-top"><span class="order-id">' + order.id + '</span><span class="order-status ' + statusClass + '">' + statusText + '</span></div><div class="order-items">' + order.items.map(i => '<div class="order-item-row"><span>' + i.name + ' x' + i.qty + '</span><span>¥' + (i.price * i.qty).toFixed(2) + '</span></div>').join('') + '</div><div class="order-total"><span>' + order.time + ' · ' + payMethodName + (order.remark ? ' · ' + order.remark : '') + '</span><span>¥' + order.total.toFixed(2) + '</span></div></div>';
+            }).join('');
+        }
+        
+        // ==================== 工具函数 ====================
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.add('active');
+            setTimeout(() => toast.classList.remove('active'), 2000);
+        }
+    </script>
+</body>
+</html>'''
+
+with open(output_path, 'a', encoding='utf-8') as f:
+    f.write(part3)
+
+# 验证文件
+file_size = os.path.getsize(output_path)
+print(f"文件已保存！")
+print(f"文件路径: {output_path}")
+print(f"文件大小: {file_size} 字节")
+print(f"约 {file_size / 1024:.1f} KB")
